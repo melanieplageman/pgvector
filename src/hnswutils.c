@@ -15,9 +15,7 @@
 #include "utils/memdebug.h"
 #include "utils/rel.h"
 
-#if PG_VERSION_NUM >= 170000
 #include "storage/read_stream.h"
-#endif
 
 #if PG_VERSION_NUM < 170000
 static inline uint64
@@ -811,7 +809,6 @@ HnswLoadUnvisitedFromDisk(HnswElement element, HnswUnvisited * unvisited, int *u
 	}
 }
 
-#if PG_VERSION_NUM >= 170000
 /*
  * Get next block number for read stream
  */
@@ -823,13 +820,16 @@ HnswReadStreamNextBlock(ReadStream *stream, void *callback_private_data, void *p
 	HnswUnvisited *uv;
 
 	if (streamData->visited == streamData->unvisitedLength)
+#if PG_VERSION_NUM >= 190000
+		return read_stream_pause(stream);
+#else
 		return InvalidBlockNumber;
+#endif
 
 	uv = &streamData->unvisited[streamData->visited++];
 	*offno = ItemPointerGetOffsetNumber(&uv->indextid);
 	return ItemPointerGetBlockNumber(&uv->indextid);
 }
-#endif
 
 /*
  * Algorithm 2 from paper
@@ -849,18 +849,15 @@ HnswSearchLayer(char *base, HnswQuery * q, List *ep, int ef, int lc, Relation in
 	HnswUnvisited *unvisited = palloc(lm * sizeof(HnswUnvisited));
 	int			unvisitedLength;
 	bool		inMemory = index == NULL;
-
-#if PG_VERSION_NUM >= 170000
 	HnswReadStreamData streamData;
 	ReadStream *stream = NULL;
 
-	if (!inMemory)
+	if (pgvector_enable_rs && !inMemory)
 	{
 		int			flags = maintenance ? READ_STREAM_MAINTENANCE : READ_STREAM_DEFAULT;
 
 		stream = read_stream_begin_relation(flags, NULL, index, MAIN_FORKNUM, HnswReadStreamNextBlock, &streamData, sizeof(OffsetNumber));
 	}
-#endif
 
 	if (v == NULL)
 	{
@@ -927,13 +924,19 @@ HnswSearchLayer(char *base, HnswQuery * q, List *ep, int ef, int lc, Relation in
 		{
 			HnswLoadUnvisitedFromDisk(cElement, unvisited, &unvisitedLength, v, index, m, lm, lc);
 
-#if PG_VERSION_NUM >= 170000
-			read_stream_reset(stream);
+			if (pgvector_enable_rs)
+			{
+#if PG_VERSION_NUM >= 190000
 
-			streamData.unvisited = unvisited;
-			streamData.unvisitedLength = unvisitedLength;
-			streamData.visited = 0;
+				read_stream_resume(stream);
+#else
+				read_stream_reset(stream);
 #endif
+
+				streamData.unvisited = unvisited;
+				streamData.unvisitedLength = unvisitedLength;
+				streamData.visited = 0;
+			}
 		}
 
 		/* OK to count elements instead of tuples */
@@ -958,18 +961,20 @@ HnswSearchLayer(char *base, HnswQuery * q, List *ep, int ef, int lc, Relation in
 			{
 				Buffer		buf;
 				OffsetNumber offno;
+				if (pgvector_enable_rs)
+				{
+					void	   *offnoPtr;
 
-#if PG_VERSION_NUM >= 170000
-				void	   *offnoPtr;
+					buf = read_stream_next_buffer(stream, &offnoPtr);
+					offno = *((OffsetNumber *) offnoPtr);
+				}
+				else
+				{
+					ItemPointer indextid = &unvisited[i].indextid;
 
-				buf = read_stream_next_buffer(stream, &offnoPtr);
-				offno = *((OffsetNumber *) offnoPtr);
-#else
-				ItemPointer indextid = &unvisited[i].indextid;
-
-				buf = ReadBuffer(index, ItemPointerGetBlockNumber(indextid));
-				offno = ItemPointerGetOffsetNumber(indextid);
-#endif
+					buf = ReadBuffer(index, ItemPointerGetBlockNumber(indextid));
+					offno = ItemPointerGetOffsetNumber(indextid);
+				}
 
 				/* Avoid any allocations if not adding */
 				eElement = NULL;
@@ -1029,10 +1034,11 @@ HnswSearchLayer(char *base, HnswQuery * q, List *ep, int ef, int lc, Relation in
 		w = lappend(w, sc);
 	}
 
-#if PG_VERSION_NUM >= 170000
-	if (!inMemory)
-		read_stream_end(stream);
-#endif
+	if (pgvector_enable_rs)
+	{
+		if (!inMemory)
+			read_stream_end(stream);
+	}
 
 	return w;
 }

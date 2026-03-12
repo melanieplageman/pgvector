@@ -52,7 +52,14 @@ HnswInitLockTranche(void)
 								  sizeof(int) * 1,
 								  &found);
 	if (!found)
+	{
+#if PG_VERSION_NUM >= 190000
 		tranche_ids[0] = LWLockNewTrancheId("HnswBuild");
+#else
+		tranche_ids[0] = LWLockNewTrancheId();
+		LWLockRegisterTranche(tranche_ids[0], "HnswBuild");
+#endif
+	}
 	hnsw_lock_tranche_id = tranche_ids[0];
 	LWLockRelease(AddinShmemInitLock);
 }

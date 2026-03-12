@@ -21,6 +21,7 @@
 #include "utils/lsyscache.h"
 #include "utils/numeric.h"
 #include "vector.h"
+#include "utils/guc.h"
 
 #if PG_VERSION_NUM >= 160000
 #include "varatt.h"
@@ -37,6 +38,8 @@
 
 PG_MODULE_MAGIC;
 
+bool pgvector_enable_rs;
+
 /*
  * Initialize index options and variables
  */
@@ -44,6 +47,17 @@ PGDLLEXPORT void _PG_init(void);
 void
 _PG_init(void)
 {
+#if PG_VERSION_NUM >= 170000
+    DefineCustomBoolVariable(
+        "pgvector.enable_rs",
+        "Use read stream during HNSW search.",
+        NULL,
+        &pgvector_enable_rs,
+        true,                     /* default = on */
+        PGC_USERSET,
+        0,
+        NULL, NULL, NULL);
+#endif
 	BitvecInit();
 	HalfvecInit();
 	HnswInit();
