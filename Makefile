@@ -43,8 +43,13 @@ all: sql/$(EXTENSION)--$(EXTVERSION).sql
 sql/$(EXTENSION)--$(EXTVERSION).sql: sql/$(EXTENSION).sql
 	cp $< $@
 
-PG_CONFIG ?= pg_config
+PG_CONFIG ?= $(HOME)/code/pgsource1/install/bin/pg_config
+ifeq ($(wildcard $(PG_CONFIG)),)
+PG_CONFIG := pg_config
+endif
 PGXS := $(shell $(PG_CONFIG) --pgxs)
+PG_CFLAGS := -O2 -DNDEBUG -DNO_ASSERT_CHECKING
+PG_CPPFLAGS := -O2 -DNDEBUG -DNO_ASSERT_CHECKING
 include $(PGXS)
 
 # for Mac

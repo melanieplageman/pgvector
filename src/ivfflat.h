@@ -3,6 +3,8 @@
 
 #include "postgres.h"
 
+#include "varatt.h"
+
 #include "access/genam.h"
 #include "access/generic_xlog.h"
 #include "access/parallel.h"

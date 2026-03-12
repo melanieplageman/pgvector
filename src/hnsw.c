@@ -52,12 +52,9 @@ HnswInitLockTranche(void)
 								  sizeof(int) * 1,
 								  &found);
 	if (!found)
-		tranche_ids[0] = LWLockNewTrancheId();
+		tranche_ids[0] = LWLockNewTrancheId("HnswBuild");
 	hnsw_lock_tranche_id = tranche_ids[0];
 	LWLockRelease(AddinShmemInitLock);
-
-	/* Per-backend registration of the tranche ID */
-	LWLockRegisterTranche(hnsw_lock_tranche_id, "HnswBuild");
 }
 
 /*
